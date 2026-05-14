@@ -1,169 +1,128 @@
 import { useState } from "react";
-import Layout from "../components/Layout";
-import { closeImages, sceneImages, babyImages } from "../lib/imagePool";
-import { getImageSet } from "../lib/imageSelector";
-import { useEffect } from "react";
 
 export default function GeneratePage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [imagePool, setImagePool] = useState({
-  close: [],
-  scene: [],
-  baby: [],
-});
+  const [refLink, setRefLink] = useState("");
 
-useEffect(() => {
-  const fetchImages = async () => {
-    const res = await fetch("/api/get-images");
-    const data = await res.json();
-    setImagePool(data);
-  };
-
-  fetchImages();
-}, []);
-
-  // 👉 安全处理hashtags
-  const safeHashtags = (tags) => {
-    if (!tags) return "";
-    if (Array.isArray(tags)) return tags.join(" ");
-    if (typeof tags === "string") return tags;
-    return "";
-  };
-
-  // 👉 拼接完整文案（含affiliate link）
-  const getFullText = (post) => {
-    const ref = localStorage.getItem("refLink") || "";
-
-    let refCode = ref;
-
-    try {
-      if (ref.includes("ref=")) {
-        refCode = ref.split("ref=")[1];
-      }
-    } catch {}
-
-    const finalLink = `${refCode}`;
-
-    return (
-      (post.title || "") +
-      "\n\n" +
-      (post.content || "") +
-      "\n\n👉 点击这里直接查看👇\n" +
-      finalLink +
-      "\n\n" +
-      safeHashtags(post.hashtags)
-    );
-  };
-
-  // 👉 AI生成
   const generate = async () => {
+    if (!refLink) {
+      alert("请先填写你的 affiliate link");
+      return;
+    }
+
     setLoading(true);
 
     try {
-      const res = await fetch("/api/generate-content");
+      const res = await fetch(
+        `/api/generate-content?ref=${encodeURIComponent(refLink)}`
+      );
       const json = await res.json();
 
-      // 👉 加图片（防重复系统）
-      const postsWithImages = (json.posts || []).map((post) => ({
-  ...post,
-  images: getImageSet({
-    closeImages: imagePool.close,
-    sceneImages: imagePool.scene,
-    babyImages: imagePool.baby,
-  }),
-}));
-
-      setData({ posts: postsWithImages });
-    } catch (e) {
+      setData(json);
+    } catch (err) {
       alert("生成失败，请重试");
     }
 
     setLoading(false);
   };
 
-  // 👉 复制
-  const copyPost = async (post) => {
-    const ref = localStorage.getItem("refLink");
-
-    if (!ref) {
-      alert("请先填写你的 affiliate link");
-      return;
-    }
-
-    await navigator.clipboard.writeText(getFullText(post));
-    alert("已复制（含你的专属链接）");
-  };
-
-  // 👉 发帖
-  const postToXHS = async (post) => {
-    const ref = localStorage.getItem("refLink");
-
-    if (!ref) {
-      alert("请先填写你的 affiliate link");
-      return;
-    }
-
-    await navigator.clipboard.writeText(getFullText(post));
-
-    // 👉 打开小红书（手机有效）
-    window.location.href = "xhsdiscover://publish";
+  const copyText = async (text) => {
+    await navigator.clipboard.writeText(text);
+    alert("已复制");
   };
 
   return (
-    <Layout>
-      <div className="card">
-        <h2>🔥 一键生成并发帖</h2>
+    <div style={{ padding: 20, maxWidth: 800, margin: "0 auto" }}>
+      <h2>🔥 AI 小红书带货生成器（Child & Folks）</h2>
 
-        <button className="btn btn-primary" onClick={generate}>
-          {loading ? "生成中..." : "AI生成文案"}
-        </button>
+      {/* 输入 affiliate link */}
+      <div style={{ marginBottom: 20 }}>
+        <input
+          type="text"
+          placeholder="粘贴你的 affiliate link"
+          value={refLink}
+          onChange={(e) => setRefLink(e.target.value)}
+          style={{ width: "100%", padding: 10 }}
+        />
+      </div>
 
-        {/* 👉 渲染文案 */}
-        {data?.posts?.length > 0 && (
+      {/* 生成按钮 */}
+      <button onClick={generate} disabled={loading}>
+        {loading ? "生成中..." : "🚀 生成文案（自动引导评论）"}
+      </button>
+
+      {/* 输出内容 */}
+      {data?.posts?.map((post, i) => (
+        <div
+          key={i}
+          style={{
+            border: "1px solid #ddd",
+            padding: 15,
+            marginTop: 20,
+            borderRadius: 10,
+          }}
+        >
+          <h3>🔥 文案 {i + 1}</h3>
+
+          {/* 标题 */}
+          <b>标题：</b>
+          <textarea
+            value={post.title}
+            readOnly
+            style={{ width: "100%", height: 50 }}
+          />
+
+          {/* 内容 */}
+          <b>文案：</b>
+          <textarea
+            value={post.content}
+            readOnly
+            style={{ width: "100%", height: 180 }}
+          />
+
+          {/* 标签 */}
+          <b>标签：</b>
+          <div style={{ marginBottom: 10 }}>
+            {Array.isArray(post.hashtags)
+              ? post.hashtags.join(" ")
+              : ""}
+          </div>
+
+          {/* 一键复制整条 */}
+          <button
+            onClick={() =>
+              copyText(
+                `${post.title}\n\n${post.content}\n\n${post.hashtags.join(" ")}`
+              )
+            }
+          >
+            📋 复制整条文案
+          </button>
+
+          {/* 🔥 多回复系统 */}
           <div style={{ marginTop: 20 }}>
-            {data.posts.map((post, i) => (
-              <div key={i} className="card" style={{ marginTop: 20 }}>
-                <h3>🔥 文案 {i + 1}</h3>
+            <b>💬 评论回复（选一个用）：</b>
 
-                <b>完整内容（含链接）：</b>
+            {post.replyOptions?.map((reply, idx) => (
+              <div key={idx} style={{ marginTop: 10 }}>
                 <textarea
-                  value={getFullText(post)}
+                  value={reply}
                   readOnly
-                  style={{ height: 200 }}
+                  style={{ width: "100%", height: 60 }}
                 />
 
-                <b>图片：</b>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: 10,
-                    flexWrap: "wrap",
-                    marginTop: 10,
-                  }}
+                <button
+                  onClick={() => copyText(reply)}
+                  style={{ marginTop: 5 }}
                 >
-                  {post.images?.map((img, idx) => (
-                    <div key={idx}>
-                      <img src={img} width={100} />
-                      <br />
-                      <a href={img} download>
-                        <button>下载</button>
-                      </a>
-                    </div>
-                  ))}
-                </div>
-
-                <div style={{ marginTop: 10 }}>
-                  <button onClick={() => copyPost(post)}>复制</button>
-                  <button onClick={() => postToXHS(post)}>
-                    🚀 发这一条
-                  </button>
-                </div>
+                  复制回复 {idx + 1}
+                </button>
               </div>
             ))}
           </div>
-        )}
-      </div>
-    </Layout>
+        </div>
+      ))}
+    </div>
   );
 }
