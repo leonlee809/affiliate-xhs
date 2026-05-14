@@ -1,80 +1,69 @@
-const OpenAI = require("openai");
+import OpenAI from "openai";
+
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+});
 
 export default async function handler(req, res) {
   try {
-    const openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-    });
-
     const { ref } = req.query;
-    const link = ref || "https://www.childandfolks.com/";
+
+    const personas = ["新手妈妈", "职场妈妈", "精致妈妈", "二胎妈妈"];
+    const scenarios = ["逛商场", "旅行", "日常出门", "上下车"];
+
+    const persona = personas[Math.floor(Math.random() * personas.length)];
+    const scene = scenarios[Math.floor(Math.random() * scenarios.length)];
 
     const prompt = `
-你是马来西亚小红书母婴博主，请生成3篇内容。
+你是一个${persona}，在马来西亚。
+
+写3条小红书宝宝推车分享：
 
 要求：
-- 每篇200-400字
-- 不要出现任何链接
-- 不要提品牌
-- 风格真实分享，不像广告
-- 语气像普通妈妈
-- 强调轻便、好收车、适合马来西亚天气
-- 结尾引导留言
+- 每条200-350字
+- 不要像广告
+- 像真实分享
+- 带一点情绪（惊喜/吐槽）
+- 结尾引导留言（不要放链接）
 
-输出JSON：
-[
-  {
-    "title": "",
-    "content": "",
-    "hashtags": []
-  }
-]
+必须包含：
+- 马来西亚天气炎热
+- 推车轻便、好收
+- 使用场景：${scene}
+
+返回JSON格式：
+{
+  posts:[
+    {title:"",content:"",hashtags:["","#"]},
+    {title:"",content:"",hashtags:["","#"]},
+    {title:"",content:"",hashtags:["","#"]}
+  ]
+}
 `;
 
-    const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
-        { role: "system", content: "你是爆款种草文案专家" },
-        { role: "user", content: prompt },
-      ],
-      temperature: 0.9,
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4.1-mini",
+      messages: [{ role: "user", content: prompt }],
     });
 
-    let posts = JSON.parse(response.choices[0].message.content);
+    let text = completion.choices[0].message.content;
 
-    // 🔥 多回复模板（随机）
-    const replyTemplates = [
-      `我整理好了给你👇\n${link}`,
-      `这个我有详细整理，发你👇\n${link}`,
-      `很多人问这个，我直接给你👇\n${link}`,
-      `我最近也在用这个，给你参考👇\n${link}`,
-      `我做了一份对比，直接看这里👇\n${link}`
-    ];
+    // 尝试解析JSON
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return res.status(500).json({ error: "AI返回格式错误", raw: text });
+    }
 
-    posts = posts.map((p) => {
-      // 👉 随机选3个回复
-      const shuffled = replyTemplates.sort(() => 0.5 - Math.random());
+    // 加评论（带link）
+    json.posts = json.posts.map((p) => ({
+      ...p,
+      comment: `有妈妈问我，我整理好了👇\n${ref}`,
+    }));
 
-      return {
-        ...p,
-        replyOptions: shuffled.slice(0, 3),
-        hashtags: [
-          "#马来西亚宝宝推车",
-          "#新手妈妈",
-          "#宝宝出行",
-          "#轻便推车",
-          "#育儿分享",
-        ],
-      };
-    });
-
-    res.status(200).json({ posts });
-
-  } catch (error) {
-    console.error("AI ERROR:", error);
-
-    res.status(500).json({
-      error: error.message,
-    });
+    res.status(200).json(json);
+  } catch (err) {
+    res.status(500).json({ error: "server error", detail: err.message });
   }
 }
